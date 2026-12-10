@@ -54,13 +54,13 @@ This document provides a high-level overview of major improvements made to the W
 
 ### 4. Periodic Stuttering
 
-**Problem:** Hard stutter every exactly 16 frames, freezing display for ~600ms.
+**Problem:** Hard periodic stutter, freezing display for ~600ms.
 
-**Root Cause:** Camera firmware limitation - generates keyframes every 16 frames, taking 600ms vs ~62ms for normal P-frames. This is unfixable in the driver (hardware limitation).
+**Root Cause:** The camera's iAP interface (Interface 0) going unread. The driver now reads it.
 
 **Solution:** Frame smoothing system
 - Circular buffer (12-32 frames, adjustable)
-- Camera captures at irregular intervals (62ms normal, 600ms for keyframes)
+- Camera captures at irregular intervals (62ms normal, 600ms during stutters)
 - Display runs at consistent timer-driven rate (60-100ms intervals)
 - Buffer absorbs timing irregularities
 - Adjustable latency/smoothness tradeoff
@@ -118,10 +118,8 @@ All improvements were validated through:
 
 ### Camera Hardware Characteristics Discovered
 - Internal 10-frame ring buffer
-- Generates keyframes every 16 frames
-- Keyframe generation: ~600ms
-- P-frame generation: ~46-63ms
-- Frame sizes: 8.7KB (keyframes) to 12KB+ (P-frames)
+- Frame interval: ~46-63ms
+- Frame sizes: 8.7KB to 12KB+
 - USB bulk endpoint: 0x81 (IN), 0x01 (OUT)
 - Proprietary protocol: 12-byte header (AA BB 07...)
 

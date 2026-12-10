@@ -113,11 +113,12 @@ The advanced viewer (`live_viewer_imgui.exe`) provides:
 
 ### Frame Smoothing
 
-Both viewers implement frame smoothing to eliminate visible stutters caused by the camera's periodic keyframe generation:
-- Camera captures at ~16fps with 600ms stutters every 16 frames
+Both viewers implement frame smoothing to eliminate visible stutters:
 - Circular buffer absorbs timing irregularities
 - Displays frames at consistent rate
 - Adjustable latency/smoothness tradeoff
+
+The camera stutters for 600ms every 1.5s if its iAP interface (Interface 0) is not being read. To let the driver read it, use Zadig to install WinUSB on Interface 0 as well as Interface 1.
 
 ### Camera Reopening
 
@@ -173,9 +174,6 @@ Include the header:
 
 ## Known Limitations
 
-- **Camera stutters every 16 frames** - Hardware limitation (600ms keyframe generation)
-  - Use frame smoothing to hide visible stuttering
-  - Adjust buffer size vs latency tradeoff in ImGui viewer
 - **First frame may be corrupted** - Flush first few frames
 - **Windows-only** - Uses WinUSB API
 
