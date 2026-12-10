@@ -59,6 +59,10 @@ DEFINE_GUID(GUID_DEVINTERFACE_WINUSB,
 #define EP_IN  0x81
 #define EP_OUT 0x01
 
+// Apple accessory (iAP) interface, read so that the video does not stall
+#define IAP_EP_IN 0x82
+#define IAP_READ_TIMEOUT_MS 500  // how long stopping can wait for the reader
+
 // Protocol constants
 #define CONNECT_CMD_SIZE 5
 #define BUFFER_SIZE (64*1024)
@@ -78,6 +82,11 @@ typedef struct camera_device {
     HANDLE device_handle;
     WINUSB_INTERFACE_HANDLE winusb_handle;
     char device_path[256];
+    
+    // iAP interface, NULL while not open
+    HANDLE iap_device_handle;
+    WINUSB_INTERFACE_HANDLE iap_winusb_handle;
+    HANDLE iap_thread;
     
     // Streaming state
     bool streaming;
@@ -113,6 +122,8 @@ static DWORD WINAPI read_thread_proc(LPVOID param);
 static void process_data(camera_device_t *dev, unsigned char *data, int length);
 static int send_command(camera_device_t *dev, unsigned char *data, int len);
 static void init_debug_logging(void);
+static void start_iap_reader(camera_device_t *dev);
+static void stop_iap_reader(camera_device_t *dev);
 
 // Set last error message
 static void set_error(const char *format, ...) {
@@ -660,6 +671,8 @@ CAMERA_API int camera_start_streaming(CAMERA_HANDLE handle) {
         return CAMERA_ERROR_INIT_FAILED;
     }
     
+    start_iap_reader(dev);
+    
     debug_log("camera_start_streaming: Streaming started successfully");
     return CAMERA_SUCCESS;
 }
@@ -691,6 +704,8 @@ CAMERA_API void camera_stop_streaming(CAMERA_HANDLE handle) {
         CloseHandle(dev->read_thread);
         dev->read_thread = NULL;
     }
+    
+    stop_iap_reader(dev);
     
     // Flush the USB pipe to clear any stale data
     if (dev->winusb_handle) {
@@ -763,6 +778,114 @@ static DWORD WINAPI read_thread_proc(LPVOID param) {
     }
     
     return 0;
+}
+
+// Find the WinUSB path of the camera's iAP interface (interface 0)
+static bool find_iap_path(char *path, size_t path_size) {
+    HDEVINFO set;
+    SP_DEVICE_INTERFACE_DATA interface_data;
+    DWORD index = 0;
+    bool found = false;
+    
+    set = SetupDiGetClassDevsA(&GUID_DEVINTERFACE_WINUSB, NULL, NULL,
+                               DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    if (set == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    
+    interface_data.cbSize = sizeof(interface_data);
+    while (!found && SetupDiEnumDeviceInterfaces(set, NULL, &GUID_DEVINTERFACE_WINUSB,
+                                                 index++, &interface_data)) {
+        DWORD size = 0;
+        SetupDiGetDeviceInterfaceDetailA(set, &interface_data, NULL, 0, &size, NULL);
+        
+        PSP_DEVICE_INTERFACE_DETAIL_DATA_A detail =
+            (PSP_DEVICE_INTERFACE_DETAIL_DATA_A)malloc(size);
+        if (!detail) continue;
+        detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_A);
+        
+        if (SetupDiGetDeviceInterfaceDetailA(set, &interface_data, detail, size, NULL, NULL)) {
+            char lower[512];
+            strncpy(lower, detail->DevicePath, sizeof(lower) - 1);
+            lower[sizeof(lower) - 1] = '\0';
+            for (char *p = lower; *p; p++) *p = tolower(*p);
+            
+            if (strstr(lower, "vid_2ce3") && strstr(lower, "pid_3828") &&
+                strstr(lower, "mi_00")) {
+                strncpy(path, detail->DevicePath, path_size - 1);
+                path[path_size - 1] = '\0';
+                found = true;
+            }
+        }
+        free(detail);
+    }
+    
+    SetupDiDestroyDeviceInfoList(set);
+    return found;
+}
+
+// The camera sends a message on the iAP interface about once a second. It only
+// has to be read: nothing is answered.
+static DWORD WINAPI iap_thread_proc(LPVOID param) {
+    camera_device_t *dev = (camera_device_t*)param;
+    unsigned char buffer[512];
+    ULONG bytes_read;
+    
+    while (WaitForSingleObject(dev->stop_event, 0) != WAIT_OBJECT_0) {
+        if (!WinUsb_ReadPipe(dev->iap_winusb_handle, IAP_EP_IN, buffer, sizeof(buffer),
+                             &bytes_read, NULL) &&
+            GetLastError() != ERROR_SEM_TIMEOUT) {
+            debug_log("iap_thread_proc: read failed: %lu", GetLastError());
+            break;
+        }
+    }
+    
+    return 0;
+}
+
+static void start_iap_reader(camera_device_t *dev) {
+    char path[256];
+    ULONG timeout_ms = IAP_READ_TIMEOUT_MS;
+    
+    if (find_iap_path(path, sizeof(path))) {
+        dev->iap_device_handle = CreateFileA(path, GENERIC_WRITE | GENERIC_READ,
+                                             FILE_SHARE_WRITE | FILE_SHARE_READ, NULL,
+                                             OPEN_EXISTING,
+                                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
+                                             NULL);
+        if (dev->iap_device_handle == INVALID_HANDLE_VALUE) {
+            dev->iap_device_handle = NULL;
+        } else if (!WinUsb_Initialize(dev->iap_device_handle, &dev->iap_winusb_handle)) {
+            dev->iap_winusb_handle = NULL;
+        } else {
+            WinUsb_SetPipePolicy(dev->iap_winusb_handle, IAP_EP_IN, PIPE_TRANSFER_TIMEOUT,
+                                 sizeof(timeout_ms), &timeout_ms);
+            dev->iap_thread = CreateThread(NULL, 0, iap_thread_proc, dev, 0, NULL);
+        }
+    }
+    
+    if (!dev->iap_thread) {
+        fprintf(stderr, "Cannot open the iAP interface, video will stall every 1.5 s. "
+                        "Install WinUSB on Interface 0 with Zadig.\n");
+        stop_iap_reader(dev);
+    }
+}
+
+// The stop event must already be set
+static void stop_iap_reader(camera_device_t *dev) {
+    if (dev->iap_thread) {
+        WaitForSingleObject(dev->iap_thread, INFINITE);
+        CloseHandle(dev->iap_thread);
+        dev->iap_thread = NULL;
+    }
+    if (dev->iap_winusb_handle) {
+        WinUsb_Free(dev->iap_winusb_handle);
+        dev->iap_winusb_handle = NULL;
+    }
+    if (dev->iap_device_handle) {
+        CloseHandle(dev->iap_device_handle);
+        dev->iap_device_handle = NULL;
+    }
 }
 
 // Get last error

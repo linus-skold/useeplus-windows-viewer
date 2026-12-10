@@ -68,7 +68,7 @@ root/
 Use [Zadig](https://zadig.akeo.ie/):
 1. Plug in camera
 2. Open Zadig
-3. Select "Useeplus SuperCamera" Interface 1
+3. Select "Useeplus SuperCamera" Interface 1, and afterwards Interface 0 (read to stop a stall)
 4. Install WinUSB driver
 
 ### 2. Build
@@ -182,7 +182,7 @@ Include the header:
 ## Troubleshooting
 
 **Camera not detected:**
-- Check Zadig installed WinUSB on Interface 1 (not Interface 0)
+- Check Zadig installed WinUSB on Interface 1 (Interface 0 only stops the stall)
 - Try different USB port
 - Check Device Manager for errors
 
