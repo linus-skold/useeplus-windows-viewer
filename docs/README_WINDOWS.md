@@ -45,6 +45,7 @@ The driver is based on the Linux kernel driver and uses the same proprietary pro
    - Select your camera from the dropdown (look for VID:2CE3 PID:3828 or "USB 2.0 Camera")
    - Select **WinUSB** as the target driver (use the up/down arrows)
    - Click **Replace Driver** or **Install Driver**
+   - If the list shows two interfaces, do this for Interface 1 and Interface 0
 4. Wait for installation to complete
 5. Close Zadig
 

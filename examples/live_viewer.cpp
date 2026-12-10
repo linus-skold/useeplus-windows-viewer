@@ -15,7 +15,7 @@
  * 
  * Note: For runtime adjustable parameters, use live_viewer_imgui.exe instead.
  * See CHANGELOG.md for details on improvements made to eliminate flickering
- * and handle camera's 600ms keyframe generation stutters.
+ * and handle camera's 600ms stutters.
  */
 
 #include "useeplus_camera.h"

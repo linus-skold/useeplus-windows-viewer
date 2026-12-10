@@ -4,6 +4,14 @@ All notable changes and improvements to this project are documented in this file
 
 **Original Source:** This is a Windows port derived from [MAkcanca/useeplus-linux-driver](https://github.com/MAkcanca/useeplus-linux-driver/blob/main/supercamera_simple.c). The changes below document improvements and modifications made to the original Linux kernel driver for Windows user-mode operation.
 
+## Unreleased
+
+### Fixed
+- The 600ms stutter: the camera pauses when its iAP interface (Interface 0) goes
+  unread. The driver now reads it.
+
+---
+
 ## [Unreleased] - 2026-02-23
 
 ### Major Improvements
